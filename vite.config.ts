@@ -1,6 +1,6 @@
 import { defineConfig } from "vite";
 
-// leaflet-draw, leaflet.markercluster and leaflet.heat are IIFEs/UMDs that
+// leaflet-draw and leaflet.markercluster are IIFEs/UMDs that
 // read the global L; expose Leaflet on window before they execute.
 const leafletPluginInterop = {
   name: "leaflet-plugin-interop",
@@ -9,9 +9,6 @@ const leafletPluginInterop = {
       return { code: `import L from 'leaflet';\nwindow.L = L;\n` + code, map: null };
     }
     if (id.includes("leaflet.markercluster") && id.includes("leaflet.markercluster-src.js")) {
-      return { code: `import L from 'leaflet';\nwindow.L = L;\n` + code, map: null };
-    }
-    if (id.includes("leaflet.heat") && id.includes("leaflet-heat.js")) {
       return { code: `import L from 'leaflet';\nwindow.L = L;\n` + code, map: null };
     }
   },
@@ -26,7 +23,7 @@ export default defineConfig({
     open: false,
   },
   optimizeDeps: {
-    exclude: ["leaflet-draw", "leaflet.markercluster", "leaflet.heat"],
+    exclude: ["leaflet-draw", "leaflet.markercluster"],
   },
   plugins: [leafletPluginInterop],
 });

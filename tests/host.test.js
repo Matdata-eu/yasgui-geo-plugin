@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
 import L from 'leaflet';
+import { HeatLayer } from 'leaflet.heat';
 import {
   DESCRIBE_SOURCE,
   getHostToolbar,
@@ -10,7 +11,7 @@ import {
 } from '../src/host.js';
 import { ICON_NAMES, icon, iconMarkup } from '../src/icons.js';
 
-// leaflet-draw, leaflet.markercluster and leaflet.heat read the global L.
+// leaflet-draw and leaflet.markercluster read the global L.
 globalThis.L = L;
 let GeoPlugin;
 beforeAll(async () => {
@@ -253,6 +254,19 @@ describe('host with the yasr host API', () => {
     points.dispatchEvent(new Event('change'));
     expect(plugin._displayMode).toBe('heatmap');
     expect(plugin.updateMap).toHaveBeenCalled();
+  });
+
+  it('draws a heat layer in heatmap mode', async () => {
+    // jsdom has no canvas; the layer only has to be created and added.
+    const onAdd = vi.spyOn(HeatLayer.prototype, 'onAdd').mockReturnThis();
+    const onRemove = vi.spyOn(HeatLayer.prototype, 'onRemove').mockReturnThis();
+    const plugin = await drawn(hostYasr({ heatmap: true }));
+    const layers = [];
+    plugin.map.eachLayer(l => layers.push(l));
+    expect(layers.some(l => l instanceof HeatLayer)).toBe(true);
+    expect(onAdd).toHaveBeenCalled();
+    onAdd.mockRestore();
+    onRemove.mockRestore();
   });
 
   it('opens View settings with the style and simplify settings, and closes on outside click', async () => {
