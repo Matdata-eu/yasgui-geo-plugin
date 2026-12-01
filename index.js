@@ -4,7 +4,7 @@ import 'leaflet.markercluster/dist/MarkerCluster.Default.css';
 import './src/yasgui-compat.css';
 import L from 'leaflet';
 import 'leaflet.markercluster';
-import 'leaflet.heat';
+import { HeatLayer } from 'leaflet.heat';
 import proj4 from 'proj4';
 import { wktToGeoJSON } from 'betterknown';
 import { renderPopup, POPUP_OPTIONS } from './src/popup.js';
@@ -832,7 +832,7 @@ class GeoPlugin {
         f => f.geometry?.type === 'Point' || f.geometry?.type === 'MultiPoint',
       ).length;
 
-      if (this._displayMode === 'heatmap' && pointCount > 0 && typeof L.heatLayer === 'function') {
+      if (this._displayMode === 'heatmap' && pointCount > 0) {
         const heatPoints = [];
         for (const f of visibleCollection.features) {
           if (f.geometry?.type === 'Point') {
@@ -842,7 +842,7 @@ class GeoPlugin {
             for (const [lon, lat] of f.geometry.coordinates) heatPoints.push([lat, lon, 1]);
           }
         }
-        const heat = L.heatLayer(heatPoints, {
+        const heat = new HeatLayer(heatPoints, {
           radius: opts.heatmapRadius,
           blur: opts.heatmapBlur,
         });
