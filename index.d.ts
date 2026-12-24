@@ -26,7 +26,11 @@ export interface GeoPluginOptions {
   initialView?: InitialView;
   /** Maximum zoom for fitting bounds. Default `14`. */
   maxZoom?: number;
-  /** Minimum container height in pixels. Default `500`. */
+  /**
+   * Minimum container height in pixels. Default `500`. In a host with the
+   * plugin toolbar (MatGUI) the map fills the results pane, and this only
+   * applies when set explicitly.
+   */
   minHeight?: number;
   /** Custom basemaps dictionary. When omitted, a built-in set is used. */
   basemaps?: Record<string, L.Layer> | null;

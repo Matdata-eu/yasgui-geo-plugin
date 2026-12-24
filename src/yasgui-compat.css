@@ -397,3 +397,54 @@
 .yasgui-geo-picker-back:hover {
   text-decoration: underline;
 }
+
+/* Notice for rows whose geometry could not be read */
+.yasgui-geo-notice {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000;
+  box-sizing: border-box;
+  width: max-content;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: min(560px, calc(100% - 120px));
+  padding: 6px 6px 6px 10px;
+  border: 1px solid var(--yasgui-line, var(--yasgui-border-color, #ccc));
+  border-radius: 6px;
+  background: var(--yasgui-surface-raised, var(--yasgui-bg-primary, #fff));
+  color: var(--yasgui-ink, var(--yasgui-text-primary, #222));
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  cursor: auto;
+}
+.yasgui-geo-notice-text {
+  flex: 1;
+  min-width: 0;
+}
+.yasgui-geo-notice-close {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border: none;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+@media (max-width: 480px) {
+  .yasgui-geo-notice {
+    top: auto;
+    bottom: 24px;
+    left: 10px;
+    right: 10px;
+    width: auto;
+    max-width: none;
+    transform: none;
+  }
+}

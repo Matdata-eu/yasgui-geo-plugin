@@ -33,7 +33,7 @@ const yasgui = new Yasgui(document.getElementById('yasgui'), {
 | `defaultBasemap` | `string` | `'openStreetMap'` | Name of the basemap to activate at startup. Must be a key of `basemaps`. |
 | `initialView` | `{ center: [lat, lon], zoom: number }` | Belgium @ 5 | Map center and zoom when no features are present. |
 | `maxZoom` | `number` | `14` | Upper bound applied when auto-fitting bounds to features. |
-| `minHeight` | `number` (px) | `500` | Minimum height of the map container. |
+| `minHeight` | `number` (px) | `500` | Minimum height of the map container. In a host with the plugin toolbar (MatGUI) the map fills the results pane instead, and `minHeight` only applies when you set it. |
 | `latLonAutoDetect` | `boolean` | `true` | Auto-detect numeric lat/lon column pairs and synthesize a WKT POINT column. |
 | `basemaps` | `{ [name]: L.TileLayer }` | built-in | Replace the bundled basemap dictionary. |
 | `tileOverlays` | `{ [name]: L.TileLayer }` | built-in | Tile overlays offered in the layer control. Pass `{}` to hide the built-in ones. |
