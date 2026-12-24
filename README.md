@@ -14,6 +14,8 @@ This package extends the YASGUI (Yet Another SPARQL GUI) interface with geograph
 - WKT, GeoJSON, GML, GeoHash and DBpedia/WGS84 geometry rendering on a Leaflet map
 - On-the-fly reprojection using proj4 — 15+ embedded SRIDs plus automatic fetch from epsg.io for unknown ones
 - OGC URN, CRS84 and `SRID=` prefix support
+- A **notice over the map** when rows have a geometry value that can't be read, with the number of rows and an example
+- The map **fills the results pane** in hosts that size it (MatGUI), also in full screen
 - **Auto-detection** of numeric `?lat`/`?lon` column pairs (no WKT required)
 - One **toggleable overlay per geometry column** in the layers control
 - Persisted style control for default color, opacity, fill, stroke width and marker radius; per-feature `?wktColor` still overrides color
@@ -211,7 +213,7 @@ The plugin accepts configuration via Yasgui's `yasr.plugins.geo` slot — basema
 ## Coordinate Transformations
 
 - **Supported SRIDs (embedded):** `4326`, `3857`, `31370`, `4258`, `3035`, `25831`, `25832`, `25833`, `2154`, `27700`, `28992`, `3006`, `2056`, `4269`, `3978`.
-- **Behavior:** The plugin accepts WKT literals (and Geosparql WKT strings) and will following the GeoSPARQL standard. Note that when EPSG:4326 is specified, the coordinate order should be latitude, longitude. When it isn't specified, the order should be longitude, latitude.
+- **Behavior:** The plugin accepts WKT literals (and Geosparql WKT strings) and will following the GeoSPARQL standard. Note that when an EPSG URI or URN of a geographic CRS is specified (`4326`, ETRS89 `4258`, NAD83 `4269`, ...), the coordinate order should be latitude, longitude, as in the EPSG definition. When no CRS is specified, or with CRS84 or an `SRID=` prefix, the order should be longitude, latitude. Projected systems keep their x, y order.
 - **Auto download of CRS:**  CRS definitions will be automatically downloaded from `https://epsg.io/` when not embedded (see next section).
 
 ### Auto-loading proj4 Definitions
