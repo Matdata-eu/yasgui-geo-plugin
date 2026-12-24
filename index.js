@@ -25,6 +25,8 @@ import { DESCRIBE_SOURCE, getHostToolbar, hasHostDescribe, hasHostToolbar, toHos
 import { buildToolbar } from './src/toolbar.js';
 import { icon, setIcon } from './src/icons.js';
 import { featuresAt, openPicker } from './src/overlap.js';
+import { isGeographicCrs } from './src/crs.js';
+import { setNotice, unreadableText } from './src/notice.js';
 
 // Known SRID proj4 definitions. Add more as needed.
 const SRID_PROJ = {
@@ -202,6 +204,20 @@ const normalizeGeometry = (geometry) => {
   return geometry;
 };
 
+/**
+ * Reproject a geometry from a WKT literal with an EPSG URI or URN to WGS84.
+ * Such literals follow the axis order of the EPSG definition: geographic
+ * systems (ETRS89 4258, NAD83 4269, ...) put latitude first, so their
+ * coordinates are swapped before proj4, which expects (lon lat).
+ * @param {Object} geometry - GeoJSON geometry as parsed from the WKT
+ * @param {string} code - e.g. 'EPSG:4258'
+ * @returns {Object}
+ */
+const reprojectAuthority = (geometry, code) => reprojectGeometry(
+  isGeographicCrs(code) ? swapLatLon(geometry) : geometry,
+  code,
+);
+
 const parseWKTRaw = async (wkt) => {
   const trimmed = wkt.trimStart();
 
@@ -220,7 +236,7 @@ const parseWKTRaw = async (wkt) => {
     const rawWkt = urnMatch[2].trim();
     if (epsgCode === '4326') return swapLatLon(wktToGeoJSON(rawWkt));
     await ensureSridRegistered(epsgCode);
-    return reprojectGeometry(wktToGeoJSON(rawWkt), `EPSG:${epsgCode}`);
+    return reprojectAuthority(wktToGeoJSON(rawWkt), `EPSG:${epsgCode}`);
   }
 
   // OGC URI with EPSG:4326 — coordinates are in (lat, lon) order per the OGC standard.
@@ -241,7 +257,7 @@ const parseWKTRaw = async (wkt) => {
     if (match) {
       const epsgCode = match[1];
       await ensureSridRegistered(epsgCode);
-      return reprojectGeometry(wktToGeoJSON(match[2].trim()), `EPSG:${epsgCode}`);
+      return reprojectAuthority(wktToGeoJSON(match[2].trim()), `EPSG:${epsgCode}`);
     }
   }
   // SRID=xxxx; prefix — same issue with betterknown, reproject manually.
@@ -310,13 +326,28 @@ const conversions = {
  * @param {string} wktColumn - The key in the binding objects that contains the WKT (Well-Known Text) geometry.
  * @returns {Object} A GeoJSON object representing the features.
  */
-const createGeojson = async (bindings, column) => ({
-  type: 'FeatureCollection',
-  features: (await Promise.all(
-    bindings.map(async (item) => {
+const createGeojson = async (bindings, column, stats = null) => {
+  let firstError = null;
+  let firstRow = Infinity;
+  const unreadable = (item, row, error) => {
+    if (stats) {
+      stats.unreadable += 1;
+      // Parsing runs concurrently: keep the example of the first row.
+      if (row < firstRow) {
+        firstRow = row;
+        stats.example = String(item[column].value);
+      }
+    }
+    if (error && !firstError) firstError = error;
+  };
+  const features = (await Promise.all(
+    bindings.map(async (item, row) => {
       if (!item[column]) return null; // Skip rows where this binding is absent (OPTIONAL)
+      if (stats) stats.total += 1;
       const converter = conversions[item[column].datatype];
       if (!converter) {
+        // No geometry datatype (a plain string, an IRI, ...): nothing to draw.
+        unreadable(item, row);
         return {
           type: 'Feature',
           properties: item,
@@ -331,12 +362,17 @@ const createGeojson = async (bindings, column) => ({
           geometry,
         };
       } catch (error) {
-        console.warn(`Failed to parse geometry for column "${column}":`, item[column].value, error);
+        unreadable(item, row, error);
         return null; // Skip this feature
       }
     }),
-  )).filter(feature => feature !== null),
-});
+  )).filter(feature => feature !== null);
+  if (firstError) {
+    // One warning per column, not one per row.
+    console.warn(`yasgui-geo-plugin: could not read some geometries of ?${column}, first error:`, firstError);
+  }
+  return { type: 'FeatureCollection', features };
+};
 
 /**
  * Recursively extract all [lon, lat] coordinate pairs from a GeoJSON geometry.
@@ -548,12 +584,20 @@ class GeoPlugin {
     if (!this.container) {
       const basemaps = buildBasemaps(opts.basemaps || builtInBasemapFactories);
       this.container = document.createElement('div');
+      this.container.className = 'yasgui-geo-map';
       this.container.style.height = '100%';
-      this.container.style.minHeight = `${opts.minHeight}px`;
       this.container.style.width = '100%';
+      // A host with the plugin toolbar (MatGUI) sizes the results pane, so
+      // the map fills that pane, however small, instead of overflowing it.
+      // Other hosts let the results grow with their content: there the map
+      // keeps its minimum height.
+      const hostSized = hasHostToolbar(this.yasr);
+      const minHeight = hostSized ? this._configuredMinHeight() : opts.minHeight;
+      if (minHeight) this.container.style.minHeight = `${minHeight}px`;
       // Attach to the DOM before L.map() so Leaflet reads the real container
       // dimensions at init time and loads the correct tile range immediately.
       this.yasr.resultsEl.appendChild(this.container);
+      if (hostSized) this._fillResultsPane();
       const map = L.map(this.container, {
         center: opts.initialView.center,
         zoom: opts.initialView.zoom,
@@ -688,35 +732,51 @@ class GeoPlugin {
       }
     }
     this.yasr.resultsEl.appendChild(this.container);
+    this._fitResultsPane?.();
 
-    // Remove previous per-column overlays from map + control
-    for (const [, lg] of this.columnLayers) {
+    // Several updates can overlap: draw() and a setting change in the same
+    // tick, or a change while a CRS definition is fetched. Only the latest
+    // one draws; an older one stops after its await. Without this, both
+    // added a layer and the first could never be removed again.
+    const run = (this._updateRun = (this._updateRun ?? 0) + 1);
+
+    const palette = ['#3388ff', '#e6550d', '#31a354', '#756bb1', '#d62728', '#17becf'];
+    const allBounds = L.latLngBounds([]);
+    const allFeatureBounds = []; // Per-feature bounds for robust fitBounds
+    const prepared = [];
+    const readStats = [];
+
+    for (const [idx, geometryColumn] of this.geometryColumns.entries()) {
+      const colName = geometryColumn.colName;
+      const stats = { colName, total: 0, unreadable: 0, example: undefined };
+      const geojson = await createGeojson(
+        this.yasr.results.json.results.bindings,
+        colName,
+        stats,
+      );
+      if (run !== this._updateRun) return;
+      readStats.push(stats);
+      const simplified = opts.simplifyTolerance > 0
+        ? simplifyFeatureCollection(geojson, opts.simplifyTolerance)
+        : geojson;
+      prepared.push({ idx, colName, featureCollection: simplified });
+    }
+    if (run !== this._updateRun) return;
+
+    // Remove the previous overlays from the map and the layers control. From
+    // here on nothing awaits, so no other update can add layers in between.
+    for (const lg of this._overlayLayers ?? []) {
       this.layerControl.removeLayer(lg);
       this.map.removeLayer(lg);
     }
+    this._overlayLayers = new Set();
     this.columnLayers.clear();
     this._featureCollections.clear();
     if (this.timeControl) {
       this.map.removeControl(this.timeControl);
       this.timeControl = null;
     }
-
-    const palette = ['#3388ff', '#e6550d', '#31a354', '#756bb1', '#d62728', '#17becf'];
-    const allBounds = L.latLngBounds([]);
-    const allFeatureBounds = []; // Per-feature bounds for robust fitBounds
-    const prepared = [];
-
-    for (const [idx, geometryColumn] of this.geometryColumns.entries()) {
-      const colName = geometryColumn.colName;
-      const geojson = await createGeojson(
-        this.yasr.results.json.results.bindings,
-        colName,
-      );
-      const simplified = opts.simplifyTolerance > 0
-        ? simplifyFeatureCollection(geojson, opts.simplifyTolerance)
-        : geojson;
-      prepared.push({ idx, colName, featureCollection: simplified });
-    }
+    setNotice(this.container, unreadableText(readStats));
 
     const allTimeValues = collectTimeValues(
       prepared.flatMap(item => item.featureCollection.features || []),
@@ -889,6 +949,7 @@ class GeoPlugin {
       lg.addTo(this.map);
       this.layerControl.addOverlay(lg, `?${colName}`);
       this.columnLayers.set(colName, lg);
+      this._overlayLayers.add(lg);
       const b = newLayers.getBounds();
       if (b.isValid()) allBounds.extend(b);
     }
@@ -907,6 +968,50 @@ class GeoPlugin {
         this.map.fitBounds(fitB, { padding: [20, 20], maxZoom: opts.maxZoom, animate: false });
       }
     }, 100);
+  }
+
+  /**
+   * The minHeight option when the embedding page set it, else 0.
+   * @returns {number}
+   * @private
+   */
+  _configuredMinHeight() {
+    const geo = this.yasr?.config?.plugins?.geo;
+    const value = geo?.minHeight ?? geo?.dynamicConfig?.minHeight;
+    return Number(value) > 0 ? Number(value) : 0;
+  }
+
+  /**
+   * Keep the map as high as the host's results pane. A percentage height
+   * doesn't resolve in every host layout, so the pane is measured, as the
+   * graph plugin does, and Leaflet is told when the size changes.
+   * @private
+   */
+  _fillResultsPane() {
+    const pane = this.yasr.resultsEl;
+    const fit = () => {
+      if (!this.container?.isConnected || this.container.parentElement !== pane) return;
+      const before = this.container.style.height;
+      // Measure the pane without the map in it, or a pane that grew with the
+      // map (full screen and back) would never shrink again.
+      this.container.style.height = '0px';
+      const style = getComputedStyle(pane);
+      const height = pane.clientHeight
+        - (parseFloat(style.paddingTop) || 0)
+        - (parseFloat(style.paddingBottom) || 0);
+      // A pane that collapses without content isn't sized by the host after
+      // all: fall back to the minimum height.
+      const px = height > 0 ? `${Math.floor(height)}px` : `${this.options.minHeight}px`;
+      this.container.style.height = px;
+      if (px !== before) this.map?.invalidateSize();
+    };
+    fit();
+    if (typeof ResizeObserver === 'function') {
+      this._resizeObserver?.disconnect();
+      this._resizeObserver = new ResizeObserver(fit);
+      this._resizeObserver.observe(pane);
+    }
+    this._fitResultsPane = fit;
   }
 
   /**

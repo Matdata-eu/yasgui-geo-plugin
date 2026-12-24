@@ -2,6 +2,7 @@
 // Kept separate so they can be unit-tested without importing leaflet-draw.
 
 import proj4 from 'proj4';
+import { isGeographicCrs } from './crs.js';
 
 // OGC URIs that mean WGS84 lon/lat (no conversion, no prefix needed)
 export const CRS84_URIS = new Set([
@@ -47,14 +48,17 @@ export const polygonToWKT = (latlngs, crsUri) => {
     return `<${crsUri}>POLYGON((${coords}))`;
   }
 
-  // Other EPSG: reproject WGS84 lon/lat → target CRS using proj4
+  // Other EPSG: reproject WGS84 lon/lat → target CRS using proj4, in the
+  // axis order of the EPSG definition
   const epsgCode = epsgFromUri(crsUri);
   if (epsgCode) {
     const code = `EPSG:${epsgCode}`;
     if (proj4.defs(code)) {
       try {
         const points = ring.map(({ lat, lng }) => proj4('EPSG:4326', code, [lng, lat]));
-        const coords = points.map(([x, y]) => `${x} ${y}`).join(', ');
+        // Geographic systems (ETRS89 4258, NAD83 4269, ...) put latitude first.
+        const latFirst = isGeographicCrs(code);
+        const coords = points.map(([x, y]) => (latFirst ? `${y} ${x}` : `${x} ${y}`)).join(', ');
         return `<${crsUri}>POLYGON((${coords}))`;
       } catch {
         // fall through to plain WKT
