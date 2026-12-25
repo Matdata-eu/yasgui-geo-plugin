@@ -260,6 +260,10 @@ describe('host with the yasr host API', () => {
     // jsdom has no canvas; the layer only has to be created and added.
     const onAdd = vi.spyOn(HeatLayer.prototype, 'onAdd').mockReturnThis();
     const onRemove = vi.spyOn(HeatLayer.prototype, 'onRemove').mockReturnThis();
+    // Without onAdd the layer has no canvas: keep it off the map's zoom
+    // events, or the fit-to-data zoom 100 ms after the draw hits the missing
+    // canvas (an unhandled error that failed CI now and then).
+    const getEvents = vi.spyOn(HeatLayer.prototype, 'getEvents').mockReturnValue({});
     const plugin = await drawn(hostYasr({ heatmap: true }));
     const layers = [];
     plugin.map.eachLayer(l => layers.push(l));
@@ -267,6 +271,7 @@ describe('host with the yasr host API', () => {
     expect(onAdd).toHaveBeenCalled();
     onAdd.mockRestore();
     onRemove.mockRestore();
+    getEvents.mockRestore();
   });
 
   it('opens View settings with the style and simplify settings, and closes on outside click', async () => {
