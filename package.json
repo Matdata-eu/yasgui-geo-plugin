@@ -52,6 +52,7 @@
     "preview:demo": "vite preview --port 5174",
     "prepublishOnly": "npm run build && npm test",
     "test": "vitest run",
+    "check:types": "tsc -p tsconfig.types.json",
     "test:watch": "vitest",
     "coverage": "vitest run --coverage"
   },
@@ -60,12 +61,15 @@
     "@vitest/coverage-v8": "^5.1.2",
     "esbuild": "^0.28.0",
     "jsdom": "^31.0.1",
+    "typescript": "^6.0.3",
     "vite": "8.3.8",
     "vitest": "^5.1.2"
   },
   "dependencies": {
     "@turf/helpers": "^7.3.5",
     "@turf/simplify": "^7.3.5",
+    "@types/geojson": "^7946.0.16",
+    "@types/leaflet": "^1.9.23",
     "betterknown": "^1.2.0",
     "html-to-image": "^1.11.13",
     "leaflet": "^1.9.4",
