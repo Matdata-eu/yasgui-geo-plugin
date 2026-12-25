@@ -27,6 +27,7 @@ import { icon, setIcon } from './src/icons.js';
 import { featuresAt, openPicker } from './src/overlap.js';
 import { isGeographicCrs } from './src/crs.js';
 import { setNotice, unreadableText } from './src/notice.js';
+import { featureName, setupMapA11y, syncFeatureFocus, tagFeature } from './src/a11y.js';
 
 // Known SRID proj4 definitions. Add more as needed.
 const SRID_PROJ = {
@@ -494,6 +495,43 @@ const DEFAULT_OPTIONS = {
 };
 
 /**
+ * The names under which a plugin class is registered with Yasr. MatGUI
+ * registers this plugin as `Geo`; other pages pick their own name.
+ * @param {Object} yasr
+ * @param {Function} PluginClass
+ * @returns {string[]}
+ */
+const registeredNames = (yasr, PluginClass) => {
+  const registry = yasr?.constructor?.plugins;
+  if (!registry || typeof registry !== 'object') return [];
+  return Object.keys(registry).filter((name) => registry[name] === PluginClass);
+};
+
+/**
+ * Options the embedding page set for this plugin. Yasr passes the config of
+ * a plugin under the name it was registered with (`Geo` in MatGUI). The
+ * lower-case `geo` slot that older versions read is still honoured, and the
+ * registered name wins over it. In each slot the plugin's stored
+ * `dynamicConfig` comes first, as before.
+ * @param {Object} yasr
+ * @param {Function} PluginClass
+ * @returns {Object}
+ */
+const readPluginConfig = (yasr, PluginClass) => {
+  const plugins = yasr?.config?.plugins || {};
+  const registered = registeredNames(yasr, PluginClass);
+  const names = ['geo', ...(registered.length ? registered : ['Geo'])];
+  const merged = {};
+  for (const name of new Set(names)) {
+    const slot = plugins[name];
+    if (!slot || typeof slot !== 'object') continue;
+    const { enabled, dynamicConfig, ...config } = slot;
+    Object.assign(merged, dynamicConfig || {}, config);
+  }
+  return merged;
+};
+
+/**
  * GeoPlugin: YASR plugin that displays geographic results in a Leaflet map.
  *
  * @class
@@ -510,11 +548,8 @@ class GeoPlugin {
     this.label = 'Geo';
     this.helpReference = 'https://matgui-doc.matdata.eu/docs/user-guide#geo-plugin';
     this.geometryColumns = [];
-    this.options = {
-      ...DEFAULT_OPTIONS,
-      ...(yasr?.config?.plugins?.geo?.dynamicConfig || {}),
-      ...(yasr?.config?.plugins?.geo || {}),
-    };
+    this._userOptions = readPluginConfig(yasr, GeoPlugin);
+    this.options = { ...DEFAULT_OPTIONS, ...this._userOptions };
     this.styleStorageKey = getStyleStorageKey(yasr, this.options);
     this.styleState = loadStyleState(this.styleStorageKey);
     this.timeSelection = null;
@@ -618,6 +653,9 @@ class GeoPlugin {
       }
       this.layerControl = L.control.layers(useHostToolbar ? {} : basemaps, tileOverlays).addTo(map);
       this.map = map;
+      this._a11y = setupMapA11y(map);
+      // Marker clusters re-render on moveend too: sync after them.
+      map.on('moveend', () => setTimeout(() => this._syncFeatureFocus(), 0));
       this.basemaps = basemaps;
       this.columnLayers = new Map();
       this._featureCollections = new Map();
@@ -874,6 +912,7 @@ class GeoPlugin {
           // Swatch color in the overlap picker (the hover highlight changes options.color).
           layer.pickerColor = resolveFeatureStyle(feature, this.styleState, DEFAULT_COLOR).color;
           bindFeatureLabel(layer, p, this._showLabels);
+          tagFeature(layer, featureName(p, colName, feature.geometry?.type));
           if (opts.highlightOnHover) attachHoverHighlight(layer, opts.highlightColor);
         },
         style: (feature) => {
@@ -955,6 +994,7 @@ class GeoPlugin {
     }
 
     this.hashState?.applyLayerVisibility?.();
+    this._syncFeatureFocus();
 
     setTimeout(() => {
       this.map.invalidateSize();
@@ -971,13 +1011,22 @@ class GeoPlugin {
   }
 
   /**
+   * Make the features in view tab stops (see src/a11y.js).
+   * @private
+   */
+  _syncFeatureFocus() {
+    if (!this.map) return;
+    const stops = syncFeatureFocus(this.map, this._overlayLayers ?? []);
+    this._a11y?.setSkipVisible(stops > 0);
+  }
+
+  /**
    * The minHeight option when the embedding page set it, else 0.
    * @returns {number}
    * @private
    */
   _configuredMinHeight() {
-    const geo = this.yasr?.config?.plugins?.geo;
-    const value = geo?.minHeight ?? geo?.dynamicConfig?.minHeight;
+    const value = this._userOptions?.minHeight;
     return Number(value) > 0 ? Number(value) : 0;
   }
 
@@ -1098,3 +1147,11 @@ class GeoPlugin {
 }
 
 export default GeoPlugin;
+
+/**
+ * Fetch the proj4 definition of an EPSG code from epsg.io and register it,
+ * for systems the plugin doesn't embed. Redraw the plugin afterwards.
+ * @param {string|number} srid - e.g. '25832'
+ * @returns {Promise<void>}
+ */
+export { ensureSridRegistered as ensureProjDef };
