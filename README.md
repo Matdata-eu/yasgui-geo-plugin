@@ -34,7 +34,7 @@ This package extends the YASGUI (Yet Another SPARQL GUI) interface with geograph
 - **Plugin toolbar** on hosts that offer one: background map, point display, labels, spatial filter, export and View settings sit above the map instead of on it
 - **Overlapping features**: when several features lie under a click, a popup lists them (label, geometry column and type) and you pick the one to open; hovering a row highlights that feature on the map and a link brings you back to the list. Ctrl+click a row to describe it. Switch off with `pickOverlapping: false`
 - **Safe popups**: SPARQL bindings rendered as DOM (no XSS), with IRI linkification and inline image previews; long IRIs wrap, geometry literals are collapsed behind a "show more" toggle, and tall popups scroll
-- Accessibility: keyboard-focusable popups, real buttons, ARIA-labeled plugin icon
+- **Keyboard and screen readers**: the map is a named region; the features in view are named tab stops (up to 100, with a skip link past them), Enter opens one and Ctrl+Enter describes it; a popup opened from the keyboard takes focus and Escape closes it and returns to the feature. Real buttons and an ARIA-labeled plugin icon
 - TypeScript declarations included
 - Configurable basemaps, default view, clustering thresholds, simplification tolerance, etc. — see [docs/options.md](docs/options.md)
 
@@ -80,21 +80,27 @@ plugin's CSS reads the host's `--yasgui-*` theme variables with fallbacks.
 
 You need to have a YasGUI installed. You can use [@zazuko/yasgui](https://www.npmjs.com/package/@zazuko/yasgui) or [yasgui](https://www.npmjs.com/package/yasgui). See instructions on their respective pages to get started with that package.
 
+MatGUI (`@matdata/yasgui`) already includes this plugin, registered as `Geo`. For another Yasgui:
+
 ```bash
-npm install @matdata/yasgui
-npm install git+https://github.com/Matdata-eu/yasgui-geo-plugin.git
+npm install @zazuko/yasgui @matdata/yasgui-geo-plugin
 ```
 
 ### Registering plugin with Yasgui
 
 ```js
-import GeoPlugin from 'yasgui-geo-tg';
+import GeoPlugin from '@matdata/yasgui-geo-plugin';
 import '@zazuko/yasgui/build/yasgui.min.css';
 import Yasgui from '@zazuko/yasgui';
 
-//Register the plugin to Yasr
-Yasgui.Yasr.registerPlugin('geo', GeoPlugin);
+// Register the plugin to Yasr, under the name you want for it
+Yasgui.Yasr.registerPlugin('Geo', GeoPlugin);
+
+// Options go under that same name, after registering (see docs/options.md)
+Yasgui.Yasr.defaults.plugins.Geo.defaultColor = '#ff5722';
 ```
+
+The plugin imports its CSS and Leaflet, which need a browser. With a server-rendered framework (Next.js, Nuxt, SvelteKit, ...) load it on the client only, for example with a dynamic `import('@matdata/yasgui-geo-plugin')` in a client-side effect.
 
 ### Use the plugin with Yasgui
 
@@ -137,29 +143,27 @@ Minimal example:
   <head>
     <meta charset="utf-8" />
     <title>YASGUI Geo Demo</title>
-    <!-- Leaflet CSS & JS (from CDN) -->
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    <!-- YASGUI CSS & JS (from CDN or local build) -->
-    <link rel="stylesheet" href="https://unpkg.com/@zazuko/yasgui@4.6.0/build/yasgui.min.css" />
-    <script src="https://unpkg.com/@zazuko/yasgui@4.6.0/dist/yasgui.min.js"></script>
+    <!-- YASGUI CSS & JS -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@zazuko/yasgui@4.6.2/build/yasgui.min.css" />
+    <script src="https://cdn.jsdelivr.net/npm/@zazuko/yasgui@4.6.2/build/yasgui.min.js"></script>
+    <!-- Plugin CSS and bundle (Leaflet is included) -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@matdata/yasgui-geo-plugin/dist/yasgui-geo-plugin.min.css" />
+    <script src="https://cdn.jsdelivr.net/npm/@matdata/yasgui-geo-plugin/dist/yasgui-geo-plugin.min.js"></script>
   </head>
   <body>
     <div id="yasgui" style="height:600px"></div>
 
-    <!-- Plugin bundle built with esbuild -->
-    <script src="/dist/yasgui-geo-tg.min.js"></script>
-
     <script>
       // The bundle exposes the plugin constructor on window.YasguiGeoPlugin
-      const GeoPlugin = window.YasguiGeoPlugin && (window.YasguiGeoPlugin.default || window.YasguiGeoPlugin);
+      const GeoPlugin = window.YasguiGeoPlugin.default || window.YasguiGeoPlugin;
 
-      // Register the plugin with YASR before creating Yasgui
-      Yasgui.Yasr.registerPlugin('geo', GeoPlugin);
+      // Register the plugin with YASR before creating Yasgui, then set its options
+      Yasgui.Yasr.registerPlugin('Geo', GeoPlugin);
+      Yasgui.Yasr.defaults.plugins.Geo.defaultColor = '#ff5722';
 
       const yasgui = new Yasgui(document.getElementById('yasgui'), {
         requestConfig: { endpoint: 'https://dbpedia.org/sparql' },
-        yasr: { pluginOrder: ['table','response','geo'], defaultPlugin: 'geo' },
+        yasr: { pluginOrder: ['table', 'response', 'Geo'], defaultPlugin: 'Geo' },
       });
     </script>
   </body>
@@ -208,7 +212,7 @@ Then go to `http://localhost:3000/index.html` to see the demo. It shows the plug
 
 ## Plugin options
 
-The plugin accepts configuration via Yasgui's `yasr.plugins.geo` slot — basemaps, default color, initial view, etc. See [docs/options.md](docs/options.md) for the full reference.
+The plugin reads its options from `Yasgui.Yasr.defaults.plugins.<name>`, where `<name>` is the name it was registered with (`Geo` in MatGUI): basemaps, default color, initial view, etc. The lower-case `geo` slot of older versions still works. See [docs/options.md](docs/options.md) for the full reference.
 
 ## Coordinate Transformations
 
@@ -226,7 +230,7 @@ API notes:
 
 Example (in application code):
 ```javascript
-import { ensureProjDef } from 'yasgui-geo-tg';
+import { ensureProjDef } from '@matdata/yasgui-geo-plugin';
 // ensure EPSG:25832 is registered, then redraw the plugin
 await ensureProjDef('25832');
 geoPlugin.draw();

@@ -1,4 +1,4 @@
-// Type declarations for yasgui-geo-tg.
+// Type declarations for @matdata/yasgui-geo-plugin.
 // A YASR plugin that renders SPARQL results containing WKT, GeoJSON or GML
 // geometries on a Leaflet map.
 
@@ -106,7 +106,11 @@ export interface YasrLike {
     getBindings(): Array<Record<string, { value: string; type?: string; datatype?: string }>>;
   };
   resultsEl?: HTMLElement;
-  config?: { plugins?: { geo?: GeoPluginOptions } };
+  /**
+   * Plugin options go under the name the plugin is registered with (`Geo` in
+   * MatGUI). The lower-case `geo` slot is still read for older pages.
+   */
+  config?: { plugins?: Record<string, GeoPluginOptions & { enabled?: boolean; dynamicConfig?: GeoPluginOptions }> };
   /** Present on hosts with the yasr host API; absent on today's published yasgui. */
   hostApi?: YasrHostApi;
   describe?(iri: string, options?: { direction?: 'outgoing' | 'incoming'; source?: string; newHistory?: boolean }): Promise<void>;
@@ -132,3 +136,8 @@ export default class GeoPlugin {
   describe(iri: string, direction?: DescribeDirection): Promise<void>;
 }
 
+/**
+ * Fetch the proj4 definition of an EPSG code from epsg.io and register it, for
+ * systems the plugin doesn't embed. Redraw the plugin afterwards.
+ */
+export function ensureProjDef(srid: string | number): Promise<void>;

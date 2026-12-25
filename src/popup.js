@@ -119,7 +119,8 @@ export const renderPopup = (properties, opts = {}) => {
   const geometryDatatypes = new Set(opts.geometryDatatypes || []);
   const table = doc.createElement('table');
   table.className = 'yasgui-geo-popup';
-  table.setAttribute('role', 'presentation');
+  // A real table (variable, value) with a name. It is a tab stop so its
+  // scroll container can be scrolled from the keyboard.
   table.tabIndex = 0;
   table.setAttribute('aria-label', 'Feature properties');
   table.style.borderCollapse = 'collapse';
@@ -132,6 +133,7 @@ export const renderPopup = (properties, opts = {}) => {
     const tr = doc.createElement('tr');
     const th = doc.createElement('th');
     th.textContent = key;
+    th.scope = 'row';
     th.style.textAlign = 'left';
     th.style.verticalAlign = 'top';
     th.style.paddingRight = '6px';

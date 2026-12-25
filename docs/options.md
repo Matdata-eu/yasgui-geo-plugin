@@ -1,29 +1,28 @@
 # Plugin options
 
-Pass options to the geo plugin via Yasgui's standard plugin-config slot:
+Yasr gives a plugin the options stored under the name it was registered with. Set them on `Yasgui.Yasr.defaults` after registering the plugin and before creating Yasgui. MatGUI (`@matdata/yasgui`) registers the plugin as `Geo`:
 
 ```js
-const yasgui = new Yasgui(document.getElementById('yasgui'), {
-  yasr: {
-    pluginOrder: ['table', 'response', 'geo'],
-    defaultPlugin: 'geo',
-    plugins: {
-      geo: {
-        defaultColor: '#ff5722',
-        defaultBasemap: 'ESRI Light Gray',
-        initialView: { center: [48.8566, 2.3522], zoom: 11 },
-        maxZoom: 18,
-        minHeight: 600,
-        latLonAutoDetect: true,
-        // Replace the bundled basemaps entirely:
-        basemaps: {
-          'My tiles': L.tileLayer('https://my.tiles/{z}/{x}/{y}.png'),
-        },
-      },
-    },
+Yasgui.Yasr.registerPlugin('Geo', GeoPlugin); // not needed in MatGUI
+Object.assign(Yasgui.Yasr.defaults.plugins.Geo, {
+  defaultColor: '#ff5722',
+  defaultBasemap: 'ESRI Light Gray',
+  initialView: { center: [48.8566, 2.3522], zoom: 11 },
+  maxZoom: 18,
+  minHeight: 600,
+  latLonAutoDetect: true,
+  // Replace the bundled basemaps entirely:
+  basemaps: {
+    'My tiles': L.tileLayer('https://my.tiles/{z}/{x}/{y}.png'),
   },
 });
+
+const yasgui = new Yasgui(document.getElementById('yasgui'), {
+  yasr: { pluginOrder: ['table', 'response', 'Geo'], defaultPlugin: 'Geo' },
+});
 ```
+
+Options under the lower-case `geo` name, which older versions read, still apply; the registered name wins where both set an option. Yasgui doesn't pass `yasr.plugins` from the `new Yasgui()` config on to the results of each tab, so set the options on `Yasgui.Yasr.defaults`.
 
 ## Available options
 
