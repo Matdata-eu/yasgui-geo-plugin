@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { findLatLonPair, injectLatLonPointColumn, WKT_LITERAL_DT } from '../src/latlon.js';
+import { findLatLonPair, findLatLonPairInBindings, injectLatLonPointColumn, WKT_LITERAL_DT } from '../src/latlon.js';
 
 const num = (v) => ({ type: 'literal', value: String(v), datatype: 'http://www.w3.org/2001/XMLSchema#decimal' });
 
@@ -37,5 +37,21 @@ describe('injectLatLonPointColumn', () => {
 
   it('returns null when no pair found', () => {
     expect(injectLatLonPointColumn([{ name: { type: 'literal', value: 'x' } }])).toBeNull();
+  });
+});
+
+describe('findLatLonPairInBindings', () => {
+  it('says whether the values are typed numbers', () => {
+    expect(findLatLonPairInBindings([{ lat: num(50), long: num(4) }]))
+      .toEqual({ lat: 'lat', lon: 'long', numeric: true });
+    const plain = (v) => ({ type: 'literal', value: String(v) });
+    expect(findLatLonPairInBindings([{ lat: plain(50), lon: plain(4) }]))
+      .toEqual({ lat: 'lat', lon: 'lon', numeric: false });
+  });
+
+  it('skips rows without both values', () => {
+    expect(findLatLonPairInBindings([{ name: { type: 'literal', value: 'x' } }, { lat: num(1), lon: num(2) }]))
+      .toEqual({ lat: 'lat', lon: 'lon', numeric: true });
+    expect(findLatLonPairInBindings([])).toBeNull();
   });
 });

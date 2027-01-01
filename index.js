@@ -8,9 +8,9 @@ import proj4 from 'proj4';
 import { wktToGeoJSON } from 'betterknown';
 import { renderPopup, POPUP_OPTIONS } from './src/popup.js';
 import { builtInBasemapFactories, builtInOverlayFactories, buildBasemaps } from './src/basemaps.js';
-import { DescribeModal, findEntityIri, isDescribeClick, describeDirection } from './src/describe.js';
+import { DescribeModal, findEntityIri, isDescribeClick, describeDirection, getQueryPrefixes } from './src/describe.js';
 import { addLabelControl, attachHoverHighlight, bindFeatureLabel, DEFAULT_HIGHLIGHT_COLOR } from './src/labels.js';
-import { injectLatLonPointColumn } from './src/latlon.js';
+import { injectLatLonPointColumn, findLatLonPairInBindings } from './src/latlon.js';
 import { parseGML } from './src/gml.js';
 import { parseGeoHash } from './src/geohash.js';
 import { enableDrawing } from './src/draw.js';
@@ -454,6 +454,9 @@ const DISPLAY_MODES = [
   { mode: 'all', icon: 'map-pin', label: 'All points', title: 'Switch to heatmap view' },
 ];
 
+/** Name of the point column built from numeric lat/lon columns. */
+const LATLON_POINT_COLUMN = 'geo_point';
+
 const DEFAULT_OPTIONS = {
   latLonAutoDetect: true,
   defaultColor: '#3388ff',
@@ -567,8 +570,14 @@ class GeoPlugin {
   updateColumns() {
     const bindings = this.yasr?.results?.json?.results?.bindings ?? [];
     // Synthesize a WKT POINT column from numeric lat/lon pairs (best-effort).
+    // The point column built from lat/lon has no variable in the query: the
+    // spatial filter then compares the lat/lon variables instead.
+    this._latLonPair = null;
     if (this.options?.latLonAutoDetect !== false) {
-      injectLatLonPointColumn(bindings);
+      injectLatLonPointColumn(bindings, LATLON_POINT_COLUMN);
+      const vars = this.yasr?.results?.json?.head?.vars;
+      const pair = findLatLonPairInBindings(bindings);
+      if (pair && !(Array.isArray(vars) && vars.includes(LATLON_POINT_COLUMN))) this._latLonPair = pair;
     }
     const seen = new Map();
     for (const row of bindings) {
@@ -581,6 +590,26 @@ class GeoPlugin {
       }
     }
     this.geometryColumns = Array.from(seen.values());
+  }
+
+  /**
+   * What a drawn spatial filter can constrain: one entry per geometry column
+   * in the results, in column order. The lat/lon point column maps to its
+   * lat/lon variables. `visible` says whether the column's layer is on the map.
+   * @returns {Array<object>}
+   * @private
+   */
+  _spatialFilterTargets() {
+    const bindings = this.yasr?.results?.json?.results?.bindings ?? [];
+    return this.geometryColumns.map(({ colName }) => {
+      const layer = this.columnLayers?.get(colName);
+      const visible = layer && this.map ? this.map.hasLayer(layer) : true;
+      if (colName === LATLON_POINT_COLUMN && this._latLonPair) {
+        const { lat, lon, numeric } = this._latLonPair;
+        return { kind: 'latlon', lat, lon, numeric, visible };
+      }
+      return { kind: 'geometry', variable: colName, crs: detectWktCRS(bindings, colName), visible };
+    });
   }
 
   /**
@@ -664,10 +693,11 @@ class GeoPlugin {
           .flatMap(fc => fc.features || []),
       });
       if (opts.drawing) {
-        const bindings = this.yasr?.results?.json?.results?.bindings ?? [];
-        const geomCol = this.geometryColumns[0]?.colName;
-        const crs = geomCol ? detectWktCRS(bindings, geomCol) : null;
-        this.drawing = enableDrawing(map, { crs, toolbar: !useHostToolbar });
+        this.drawing = enableDrawing(map, {
+          toolbar: !useHostToolbar,
+          getTargets: () => this._spatialFilterTargets(),
+          getPrefixes: () => getQueryPrefixes(this.yasr),
+        });
       }
       if (opts.exportControl && !useHostToolbar) {
         addExportControl(map, getFeatureCollection);
@@ -993,6 +1023,8 @@ class GeoPlugin {
 
     this.hashState?.applyLayerVisibility?.();
     this._syncFeatureFocus();
+    // A shape drawn on an earlier result: rebuild its filter for these columns.
+    this.drawing?.refresh();
 
     setTimeout(() => {
       this.map.invalidateSize();

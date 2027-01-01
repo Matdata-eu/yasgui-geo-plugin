@@ -251,6 +251,8 @@
 }
 .yasgui-geo-draw-panel {
   max-width: 360px;
+  overflow: auto;
+  box-sizing: border-box;
   padding: 6px 8px;
   font: 12px var(--yasgui-font-mono, monospace);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
@@ -258,6 +260,23 @@
 .yasgui-geo-draw-panel-title {
   margin-bottom: 4px;
   font-weight: 600;
+}
+.yasgui-geo-draw-panel-target {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 4px;
+}
+.yasgui-geo-draw-panel-target select {
+  font: inherit;
+}
+.yasgui-geo-draw-panel-hint {
+  margin: 6px 0 2px;
+}
+.yasgui-geo-draw-panel textarea {
+  box-sizing: border-box;
+  resize: vertical;
+  font: inherit;
 }
 .leaflet-bar.yasgui-geo-time {
   display: grid;

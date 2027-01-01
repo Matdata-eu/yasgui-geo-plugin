@@ -70,3 +70,73 @@ export const polygonToWKT = (latlngs, crsUri) => {
   const coords = ring.map(p => `${p.lng} ${p.lat}`).join(', ');
   return `POLYGON((${coords}))`;
 };
+
+export const GEO_NS = 'http://www.opengis.net/ont/geosparql#';
+export const GEOF_NS = 'http://www.opengis.net/def/function/geosparql/';
+export const XSD_NS = 'http://www.w3.org/2001/XMLSchema#';
+
+/**
+ * The prefix name the query already uses for a namespace, or the default one
+ * plus a PREFIX line to add when the query doesn't declare it.
+ * @param {Record<string,string>} prefixes
+ * @param {string} namespace
+ * @param {string} preferred
+ * @param {string[]} missing - receives PREFIX lines to add
+ */
+const prefixFor = (prefixes, namespace, preferred, missing) => {
+  if (prefixes[preferred] === namespace) return preferred;
+  const existing = Object.keys(prefixes).find((name) => prefixes[name] === namespace);
+  if (existing !== undefined) return existing;
+  // The preferred name is taken by another namespace: fall back to the full IRI.
+  if (preferred in prefixes) return null;
+  const line = `PREFIX ${preferred}: <${namespace}>`;
+  if (!missing.includes(line)) missing.push(line);
+  return preferred;
+};
+
+const qname = (prefix, namespace, local) => (prefix === null ? `<${namespace}${local}>` : `${prefix}:${local}`);
+
+/**
+ * Build the SPARQL filter for a drawn shape.
+ *
+ * Targets:
+ * - `{ kind: 'geometry', variable, crs }`: a GeoSPARQL `sfWithin` filter on
+ *   the geometry variable, with the shape as a WKT literal in that CRS.
+ * - `{ kind: 'latlon', lat, lon, numeric }`: the query has no geometry
+ *   variable (the map built points from numeric lat/lon columns), so the
+ *   filter compares those variables with the shape's bounding box.
+ *   `numeric: false` casts plain literals with `xsd:double`.
+ *
+ * @param {Array<{lat:number, lng:number}>} points - the shape's outer ring (WGS84)
+ * @param {{kind:'geometry', variable:string, crs?:string|null}
+ *   | {kind:'latlon', lat:string, lon:string, numeric?:boolean}} target
+ * @param {{ shape?: 'rectangle'|'polygon', prefixes?: Record<string,string> }} [opts]
+ * @returns {{ filter: string, prefixLines: string[] }}
+ */
+export const buildSpatialFilter = (points, target, { shape = 'polygon', prefixes = {} } = {}) => {
+  const missing = [];
+  // Six decimals is about 10 cm: enough for a hand-drawn shape, and readable.
+  const round = (n) => Math.round(n * 1e6) / 1e6;
+  const latlngs = points.map(({ lat, lng }) => ({ lat: round(lat), lng: round(lng) }));
+  if (target.kind === 'latlon') {
+    const lats = latlngs.map((p) => p.lat);
+    const lngs = latlngs.map((p) => p.lng);
+    const cast = (v) => {
+      if (target.numeric !== false) return `?${v}`;
+      const xsd = prefixFor(prefixes, XSD_NS, 'xsd', missing);
+      return `${qname(xsd, XSD_NS, 'double')}(?${v})`;
+    };
+    const lat = cast(target.lat);
+    const lon = cast(target.lon);
+    const filter = `FILTER(${lat} >= ${Math.min(...lats)} && ${lat} <= ${Math.max(...lats)}`
+      + ` && ${lon} >= ${Math.min(...lngs)} && ${lon} <= ${Math.max(...lngs)})`;
+    const note = shape === 'polygon' ? '# Bounding box of the drawn polygon\n' : '';
+    return { filter: note + filter, prefixLines: missing };
+  }
+  const variable = target.variable || 'geom';
+  const wkt = polygonToWKT(latlngs, target.crs ?? null);
+  const geof = prefixFor(prefixes, GEOF_NS, 'geof', missing);
+  const geo = prefixFor(prefixes, GEO_NS, 'geo', missing);
+  const filter = `FILTER(${qname(geof, GEOF_NS, 'sfWithin')}(?${variable}, "${wkt}"^^${qname(geo, GEO_NS, 'wktLiteral')}))`;
+  return { filter, prefixLines: missing };
+};

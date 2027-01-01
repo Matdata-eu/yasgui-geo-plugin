@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import proj4 from 'proj4';
-import { polygonToWKT } from '../src/draw-helpers.js';
+import { polygonToWKT, buildSpatialFilter, GEO_NS, GEOF_NS } from '../src/draw-helpers.js';
 
 // Register EPSG:31370 (Belgian Lambert 72) for CRS conversion tests
 beforeAll(() => {
@@ -70,5 +70,86 @@ describe('polygonToWKT', () => {
     const wkt = polygonToWKT(pts, 'http://example.com/crs/unknown');
     expect(wkt).toMatch(/^POLYGON\(\(/);
     expect(wkt).toContain('4 50');
+  });
+});
+
+describe('buildSpatialFilter', () => {
+  const square = [
+    { lat: 50, lng: 4 },
+    { lat: 50, lng: 5 },
+    { lat: 51, lng: 5 },
+    { lat: 51, lng: 4 },
+  ];
+
+  it('uses the geometry variable of the results', () => {
+    const { filter } = buildSpatialFilter(square, { kind: 'geometry', variable: 'wkt', crs: null });
+    expect(filter).toBe('FILTER(geof:sfWithin(?wkt, "POLYGON((4 50, 5 50, 5 51, 4 51, 4 50))"^^geo:wktLiteral))');
+  });
+
+  it('writes the shape in the CRS of the variable', () => {
+    const crs = 'http://www.opengis.net/def/crs/EPSG/0/4326';
+    const { filter } = buildSpatialFilter(square, { kind: 'geometry', variable: 'location', crs });
+    expect(filter).toContain(`?location, "<${crs}>POLYGON((50 4,`);
+  });
+
+  it('falls back to ?geom without a variable', () => {
+    const { filter } = buildSpatialFilter(square, { kind: 'geometry' });
+    expect(filter).toContain('sfWithin(?geom,');
+  });
+
+  it('lists the geo/geof prefixes the query does not declare', () => {
+    const { prefixLines } = buildSpatialFilter(square, { kind: 'geometry', variable: 'wkt' }, {
+      prefixes: { geo: GEO_NS },
+    });
+    expect(prefixLines).toEqual([`PREFIX geof: <${GEOF_NS}>`]);
+  });
+
+  it('reuses the prefix names the query already has for those namespaces', () => {
+    const { filter, prefixLines } = buildSpatialFilter(square, { kind: 'geometry', variable: 'wkt' }, {
+      prefixes: { gs: GEO_NS, gsf: GEOF_NS },
+    });
+    expect(prefixLines).toEqual([]);
+    expect(filter).toMatch(/^FILTER\(gsf:sfWithin\(\?wkt, ".*"\^\^gs:wktLiteral\)\)$/);
+  });
+
+  it('writes full IRIs when geo: is bound to another namespace', () => {
+    const { filter, prefixLines } = buildSpatialFilter(square, { kind: 'geometry', variable: 'wkt' }, {
+      prefixes: { geo: 'http://example.org/geo#', geof: GEOF_NS },
+    });
+    expect(prefixLines).toEqual([]);
+    expect(filter).toContain(`^^<${GEO_NS}wktLiteral>`);
+  });
+
+  it('filters lat/lon variables on the bounding box when there is no geometry variable', () => {
+    const { filter, prefixLines } = buildSpatialFilter(square, {
+      kind: 'latlon', lat: 'lat', lon: 'long', numeric: true,
+    }, { shape: 'rectangle' });
+    expect(filter).toBe('FILTER(?lat >= 50 && ?lat <= 51 && ?long >= 4 && ?long <= 5)');
+    expect(prefixLines).toEqual([]);
+  });
+
+  it('notes that a polygon becomes its bounding box for lat/lon', () => {
+    const { filter } = buildSpatialFilter(square, { kind: 'latlon', lat: 'lat', lon: 'lon', numeric: true });
+    expect(filter.split('\n')[0]).toBe('# Bounding box of the drawn polygon');
+  });
+
+  it('casts plain lat/lon literals to numbers', () => {
+    const { filter, prefixLines } = buildSpatialFilter(square, {
+      kind: 'latlon', lat: 'lat', lon: 'lon', numeric: false,
+    }, { shape: 'rectangle' });
+    expect(filter).toContain('xsd:double(?lat) >= 50');
+    expect(prefixLines).toEqual(['PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>']);
+  });
+});
+
+describe('buildSpatialFilter rounding', () => {
+  it('rounds drawn coordinates to six decimals', () => {
+    const ring = [
+      { lat: 50.80246319809847, lng: 4.196777343750001 },
+      { lat: 50.80246319809847, lng: 4.402770996093751 },
+      { lat: 50.88917404890332, lng: 4.402770996093751 },
+    ];
+    const { filter } = buildSpatialFilter(ring, { kind: 'geometry', variable: 'g' });
+    expect(filter).toContain('"POLYGON((4.196777 50.802463, 4.402771 50.802463, 4.402771 50.889174, 4.196777 50.802463))"');
   });
 });
