@@ -4,7 +4,7 @@ import proj4 from 'proj4';
 import { polygonToWKT } from '../src/draw-helpers.js';
 import { unreadableText } from '../src/notice.js';
 
-// leaflet-draw and leaflet.markercluster read the global L.
+// leaflet-draw reads the global L.
 globalThis.L = L;
 let GeoPlugin;
 beforeAll(async () => {

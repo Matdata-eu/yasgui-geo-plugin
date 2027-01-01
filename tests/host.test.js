@@ -11,7 +11,7 @@ import {
 } from '../src/host.js';
 import { ICON_NAMES, icon, iconMarkup } from '../src/icons.js';
 
-// leaflet-draw and leaflet.markercluster read the global L.
+// leaflet-draw reads the global L.
 globalThis.L = L;
 let GeoPlugin;
 beforeAll(async () => {

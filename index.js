@@ -1,9 +1,8 @@
 import 'leaflet/dist/leaflet.css';
-import 'leaflet.markercluster/dist/MarkerCluster.css';
 import 'leaflet.markercluster/dist/MarkerCluster.Default.css';
 import './src/yasgui-compat.css';
 import L from 'leaflet';
-import 'leaflet.markercluster';
+import { MarkerClusterGroup } from 'leaflet.markercluster';
 import { HeatLayer } from 'leaflet.heat';
 import proj4 from 'proj4';
 import { wktToGeoJSON } from 'betterknown';
@@ -956,11 +955,10 @@ class GeoPlugin {
       } else {
         const useCluster = this._displayMode !== 'all'
           && opts.clustering
-          && pointCount >= opts.clusterMinPoints
-          && typeof L.markerClusterGroup === 'function';
+          && pointCount >= opts.clusterMinPoints;
         if (useCluster) {
           const sz = opts.clusterIconSize || 24;
-          const cluster = L.markerClusterGroup({
+          const cluster = new MarkerClusterGroup({
             maxClusterRadius: opts.maxClusterRadius,
             iconCreateFunction(c) {
               const count = c.getChildCount();
