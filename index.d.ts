@@ -48,7 +48,7 @@ export interface GeoPluginOptions {
   heatmapRadius?: number;
   /** Heatmap blur. Default `15`. */
   heatmapBlur?: number;
-  /** Enable polygon/rectangle drawing tools that emit a GeoSPARQL filter. Default `false`. */
+  /** Enable polygon/rectangle drawing tools that emit a spatial filter for the query's geometry variable. Default `true`. */
   drawing?: boolean;
   /** Simplification tolerance in degrees (turf-simplify). `0` disables. Default `0`. */
   simplifyTolerance?: number;

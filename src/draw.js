@@ -4,7 +4,7 @@
 import 'leaflet-draw/dist/leaflet.draw.css';
 import 'leaflet-draw';
 import L from 'leaflet';
-import { polygonToWKT } from './draw-helpers.js';
+import { polygonToWKT, buildSpatialFilter } from './draw-helpers.js';
 import { setIcon } from './icons.js';
 
 const rectangleToLatLngs = (bounds) => [
@@ -21,21 +21,37 @@ const rectangleToLatLngs = (bounds) => [
  * returned handle (the host plugin toolbar does this).
  * Right-click finishes an in-progress polygon.
  *
+ * The filter targets come from `getTargets`, read each time a snippet is
+ * shown because the columns change between results: one entry per geometry
+ * variable on the map (`{ kind: 'geometry', variable, crs, visible }`) or the
+ * lat/lon variables a point column was built from (`{ kind: 'latlon', lat,
+ * lon, numeric }`). With several targets the panel offers a choice. Without
+ * `getTargets` the snippet uses `?geom` in the given `crs`.
+ *
  * @param {L.Map} map
- * @param {{ onWKT?: (wkt: string) => void, crs?: string|null, toolbar?: boolean }} [opts]
+ * @param {{
+ *   onWKT?: (wkt: string) => void,
+ *   crs?: string|null,
+ *   toolbar?: boolean,
+ *   getTargets?: () => Array<object>,
+ *   getPrefixes?: () => Record<string, string>,
+ * }} [opts]
  * @returns {{
  *   toggleRectangle: () => void,
  *   togglePolygon: () => void,
  *   clear: () => void,
+ *   refresh: () => void,
  *   getMode: () => ('rectangle'|'polygon'|null),
  *   onModeChange: (listener: (mode: 'rectangle'|'polygon'|null) => void) => () => void,
  * }}
  */
-export const enableDrawing = (map, { onWKT, crs, toolbar = true } = {}) => {
+export const enableDrawing = (map, { onWKT, crs = null, toolbar = true, getTargets, getPrefixes } = {}) => {
   const drawnItems = new L.FeatureGroup().addTo(map);
   let activeHandler = null;
   let polyHandler = null;
   let mode = null;
+  let lastShape = null; // { latlngs, shape } of the finished shape
+  let selectedKey = null; // target picked in the panel
   const listeners = new Set();
 
   const setMode = (next) => {
@@ -77,6 +93,7 @@ export const enableDrawing = (map, { onWKT, crs, toolbar = true } = {}) => {
   const clear = () => {
     deactivateAll();
     drawnItems.clearLayers();
+    lastShape = null;
     const container = panel.getContainer?.();
     if (container) container.style.display = 'none';
   };
@@ -131,28 +148,102 @@ export const enableDrawing = (map, { onWKT, crs, toolbar = true } = {}) => {
     const div = L.DomUtil.create('div', 'yasgui-geo-draw-panel');
     div.style.display = 'none';
     L.DomEvent.disableClickPropagation(div);
+    // Scrolling the panel shouldn't zoom the map.
+    L.DomEvent.disableScrollPropagation(div);
     return div;
   };
   panel.addTo(map);
 
-  const showSnippet = (wkt) => {
+  const targetKey = (t) => (t.kind === 'latlon' ? `latlon:${t.lat}:${t.lon}` : `geometry:${t.variable}`);
+  const targetLabel = (t) => (t.kind === 'latlon'
+    ? `?${t.lat}, ?${t.lon} (bounding box)`
+    : `?${t.variable}`);
+
+  const currentTargets = () => {
+    const targets = getTargets?.() ?? [];
+    return targets.length > 0 ? targets : [{ kind: 'geometry', variable: 'geom', crs }];
+  };
+
+  const pickTarget = (targets) => targets.find((t) => targetKey(t) === selectedKey)
+    ?? targets.find((t) => t.visible !== false)
+    ?? targets[0];
+
+  const copyButton = (text, source) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = text;
+    button.onclick = () => navigator.clipboard?.writeText(source.value);
+    return button;
+  };
+
+  const readonlyArea = (value, rows) => {
+    const area = document.createElement('textarea');
+    area.readOnly = true;
+    area.style.width = '100%';
+    area.rows = rows;
+    area.value = value;
+    return area;
+  };
+
+  // Keep the panel inside a short map: it scrolls instead of running off the top.
+  const fitPanel = () => {
+    const div = panel.getContainer?.();
+    if (div) div.style.maxHeight = `${Math.max(80, map.getSize().y - 20)}px`;
+  };
+  map.on('resize', fitPanel);
+
+  const showSnippet = () => {
+    if (!lastShape) return;
+    const { latlngs, shape } = lastShape;
+    const targets = currentTargets();
+    const target = pickTarget(targets);
+    const prefixes = getPrefixes?.() ?? {};
+    const { filter, prefixLines } = buildSpatialFilter(latlngs, target, { shape, prefixes });
+
     const div = panel.getContainer();
     div.style.display = 'block';
+    fitPanel();
     div.replaceChildren();
     const title = document.createElement('div');
-    title.textContent = 'GeoSPARQL filter';
+    title.textContent = target.kind === 'latlon' ? 'Bounding box filter' : 'GeoSPARQL filter';
     title.className = 'yasgui-geo-draw-panel-title';
-    const code = document.createElement('textarea');
-    code.readOnly = true;
-    code.style.width = '100%';
-    code.style.height = '70px';
-    code.value = `FILTER(geof:sfWithin(?geom, "${wkt}"^^geo:wktLiteral))`;
-    const copy = document.createElement('button');
-    copy.type = 'button';
-    copy.textContent = 'Copy';
-    copy.onclick = () => navigator.clipboard?.writeText(code.value);
-    div.append(title, code, copy);
-    onWKT?.(wkt);
+    div.append(title);
+
+    if (targets.length > 1) {
+      const label = document.createElement('label');
+      label.className = 'yasgui-geo-draw-panel-target';
+      label.textContent = 'Variable ';
+      const select = document.createElement('select');
+      for (const t of targets) {
+        const option = document.createElement('option');
+        option.value = targetKey(t);
+        option.textContent = targetLabel(t);
+        option.selected = t === target;
+        select.append(option);
+      }
+      select.addEventListener('change', () => {
+        selectedKey = select.value;
+        showSnippet();
+      });
+      label.append(select);
+      div.append(label);
+    }
+
+    const code = readonlyArea(filter, 4);
+    code.setAttribute('aria-label', 'Filter to paste into the query');
+    div.append(code, copyButton('Copy', code));
+
+    if (prefixLines.length > 0) {
+      const hint = document.createElement('div');
+      hint.className = 'yasgui-geo-draw-panel-hint';
+      hint.textContent = 'Add these prefixes at the top of the query:';
+      const prefixArea = readonlyArea(prefixLines.join('\n'), prefixLines.length * 2);
+      prefixArea.setAttribute('aria-label', 'Prefixes to add to the query');
+      div.append(hint, prefixArea, copyButton('Copy prefixes', prefixArea));
+    }
+
+    const geometryTarget = target.kind === 'geometry' ? target : targets.find((t) => t.kind === 'geometry');
+    onWKT?.(polygonToWKT(latlngs, geometryTarget?.crs ?? null));
   };
 
   map.on(L.Draw.Event.CREATED, (e) => {
@@ -164,7 +255,13 @@ export const enableDrawing = (map, { onWKT, crs, toolbar = true } = {}) => {
     const latlngs = e.layerType === 'rectangle'
       ? rectangleToLatLngs(e.layer.getBounds())
       : e.layer.getLatLngs()[0];
-    showSnippet(polygonToWKT(latlngs, crs));
+    lastShape = { latlngs, shape: e.layerType === 'rectangle' ? 'rectangle' : 'polygon' };
+    showSnippet();
+  });
+
+  // Showing or hiding a column's layer changes the default target.
+  map.on('overlayadd overlayremove', () => {
+    if (lastShape && selectedKey === null) showSnippet();
   });
 
   map.on(L.Draw.Event.DRAWSTOP, () => {
@@ -177,6 +274,8 @@ export const enableDrawing = (map, { onWKT, crs, toolbar = true } = {}) => {
     toggleRectangle,
     togglePolygon,
     clear,
+    // Rebuild the snippet for the current results (new columns or CRS).
+    refresh: () => showSnippet(),
     getMode: () => mode,
     onModeChange(listener) {
       listeners.add(listener);

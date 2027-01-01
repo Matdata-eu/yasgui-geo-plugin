@@ -46,6 +46,28 @@ export const findLatLonPair = (columns, sampleRow) => {
 export const WKT_LITERAL_DT = 'http://www.opengis.net/ont/geosparql#wktLiteral';
 
 /**
+ * Find the (lat, lon) column pair across all binding rows, using a row that
+ * actually has both as the sample for the type check.
+ * @param {Array} bindings
+ * @returns {{lat:string, lon:string, numeric:boolean} | null} `numeric` is
+ *   false when the values are plain literals (not typed as numbers).
+ */
+export const findLatLonPairInBindings = (bindings) => {
+  if (!Array.isArray(bindings) || bindings.length === 0) return null;
+  const allCols = new Set();
+  bindings.forEach(r => Object.keys(r).forEach(k => allCols.add(k)));
+  const columns = Array.from(allCols);
+  for (const row of bindings) {
+    const pair = findLatLonPair(columns, row);
+    if (!pair) continue;
+    // Typed numbers compare as numbers in SPARQL; plain literals need a cast.
+    const typed = (b) => !!b?.datatype && b.datatype !== 'http://www.w3.org/2001/XMLSchema#string';
+    return { ...pair, numeric: typed(row[pair.lat]) && typed(row[pair.lon]) };
+  }
+  return null;
+};
+
+/**
  * Mutate bindings in-place to add a synthetic WKT POINT column when a
  * lat/lon pair is detected. Returns the synthetic column name, or null.
  * @param {Array} bindings
@@ -53,20 +75,12 @@ export const WKT_LITERAL_DT = 'http://www.opengis.net/ont/geosparql#wktLiteral';
  * @returns {string|null}
  */
 export const injectLatLonPointColumn = (bindings, colName = 'geo_point') => {
-  if (!Array.isArray(bindings) || bindings.length === 0) return null;
-  // Collect superset of columns; use a row that actually has lat/lon as sample.
-  const allCols = new Set();
-  bindings.forEach(r => Object.keys(r).forEach(k => allCols.add(k)));
-  const columns = Array.from(allCols);
-  const sample = bindings.find((r) => {
-    const pair = findLatLonPair(columns, r);
-    return pair !== null;
-  });
-  if (!sample) return null;
-  const pair = findLatLonPair(columns, sample);
+  const pair = findLatLonPairInBindings(bindings);
   if (!pair) return null;
+  const columns = new Set();
+  bindings.forEach(r => Object.keys(r).forEach(k => columns.add(k)));
   // Don't overwrite a real geometry column
-  if (columns.includes(colName)) return null;
+  if (columns.has(colName)) return null;
 
   for (const row of bindings) {
     const latB = row[pair.lat];
