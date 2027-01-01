@@ -96,8 +96,9 @@ describe('features (#47)', () => {
     expect(popup.getAttribute('aria-label')).toBe('Feature 0, ?wkt, Point');
     expect(popup.contains(document.activeElement)).toBe(true);
     document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    expect(plugin.container.querySelector('.leaflet-popup')).toBeNull();
     expect(document.activeElement).toBe(path);
+    // Leaflet fades the popup out before it removes it.
+    await vi.waitFor(() => expect(plugin.container.querySelector('.leaflet-popup')).toBeNull());
   });
 
   it('describe with Ctrl+Enter', async () => {
